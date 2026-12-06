@@ -71,7 +71,7 @@ for (const hour of [19,20]) edit(mixed, hour, { prob: 80, code: 95, amount: 0.1 
 const mixedModel = analyze(mixed), mixedText = describe(mixedModel);
 assert.equal(mixedModel.primary.kind, 'storm'); assert.equal(mixedModel.secondary.kind, 'wind');
 assert(mixedText.title.indexOf('Gusty') < mixedText.title.indexOf('Thunderstorms'), 'mixed headline follows chronological sequence');
-assert.match(measurements(mixedText), /Gusts peak near 35 mph/);
+assert.match(measurements(mixedText), /Sustained winds near 22 mph.*Gusts up to 35 mph/);
 assert.match(measurements(mixedText), /Highest hourly rain chance near 80%/);
 assert.match(mixedText.detail, /wind period comes before the storm period/);
 assert(!/80%.*storm|storm.*80%|Thunderstorms likely|Thunderstorms expected/.test(mixedText.title), 'no invented storm probability');
@@ -93,6 +93,14 @@ assert.equal(analyze(heat).primary.kind, 'heat'); assert.match(measurements(desc
 const sustained = fixture(); edit(sustained, 14, { wind: 25, gust: null });
 assert.match(describe(analyze(sustained)).title, /Windy/);
 assert.match(measurements(describe(analyze(sustained))), /Sustained winds peak near 25 mph around 14/);
+const gusty = fixture();
+edit(gusty, 14, { wind: 12, gust: 32 });
+edit(gusty, 15, { wind: 18, gust: 35 });
+assert.match(measurements(describe(analyze(gusty))), /Sustained winds 12–18 mph.*Gusts up to 35 mph/);
+edit(gusty, 14, { wind: null }); edit(gusty, 15, { wind: null });
+assert.match(measurements(describe(analyze(gusty))), /Sustained wind forecast unavailable.*Gusts up to 35 mph/);
+const lightWind = fixture(); edit(lightWind, 14, { wind: 19, gust: 29 });
+assert.equal(describe(analyze(lightWind)).options.length, 0, 'wind below both thresholds stays hidden');
 const clouds = fixture(); for (let hour = 6; hour < 12; hour++) edit(clouds, hour, { code: 3 });
 assert.equal(describe(analyze(clouds)).title, 'Cloudy morning, brighter afternoon');
 

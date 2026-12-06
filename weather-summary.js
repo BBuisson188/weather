@@ -11,7 +11,8 @@
       time: new Date(time), prob: number(hourly.precipitation_probability?.[index]),
       amount: number(hourly.precipitation?.[index]), code: number(hourly.weather_code?.[index]),
       temp: number(hourly.temperature_2m?.[index]), feels: number(hourly.apparent_temperature?.[index]),
-      wind: number(hourly.wind_speed_10m?.[index]), gust: number(hourly.wind_gusts_10m?.[index])
+      wind: hourly.popupMissing?.wind?.includes(index) ? null : number(hourly.wind_speed_10m?.[index]),
+      gust: number(hourly.wind_gusts_10m?.[index])
     })).filter(item => Number.isFinite(item.time.getTime())).sort((a, b) => a.time - b.time);
   }
   function sky(items) {
@@ -193,8 +194,20 @@
         if (finish) parts.push(finish);
       } else if (event.kind === 'wind') {
         parts = [startText];
-        if (event.gust?.value >= 30) parts.push(`Gusts peak near ${Math.round(event.gust.value)} mph around ${time(event.gust.start.time)}.`);
-        if (event.wind?.value >= 20) parts.push(`Sustained winds peak near ${Math.round(event.wind.value)} mph around ${time(event.wind.start.time)}.`);
+        if (event.gust?.value >= 30) {
+          const speeds = model.upcoming.filter(item => item.wind !== null && event.windows.some(window =>
+            item.time >= window.start.time && item.time <= window.last.time
+          )).map(item => Math.round(item.wind));
+          if (speeds.length) {
+            const low = Math.min(...speeds), high = Math.max(...speeds);
+            parts.push(`Sustained winds ${low === high ? `near ${high}` : `${low}–${high}`} mph during ${event.windows.length > 1 ? 'the windy periods' : 'the windy period'}.`);
+          } else {
+            parts.push('Sustained wind forecast unavailable for the windy period.');
+          }
+          parts.push(`Gusts up to ${Math.round(event.gust.value)} mph around ${time(event.gust.start.time)}.`);
+        } else if (event.wind?.value >= 20) {
+          parts.push(`Sustained winds peak near ${Math.round(event.wind.value)} mph around ${time(event.wind.start.time)}.`);
+        }
         if (finish) parts.push(finish);
       } else if (event.kind === 'heat') {
         parts = [];
