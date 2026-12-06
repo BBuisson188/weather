@@ -87,7 +87,10 @@ async function run() {
   for (const id of ['mapToggleBtn', 'refreshRadarBtn', 'windBtn', 'radarBtn', 'smoothBtn', 'snowBtn', 'radarOpacity', 'severeAlertsBtn', 'allAlertsBtn']) {
     assert(html.indexOf(`id="${id}"`) > html.indexOf('id="controlsDrawer"'), `${id} remains in Layers`);
   }
+  assert(html.indexOf('id="futureMode"') > html.indexOf('id="alternateViewHeading"'), 'Three-day forecast lives in the Layers alternate view');
+  assert.match(html, /id="radarViewLabel">Radar<\/span>\s*<button[^>]*id="hourMode"/, 'Radar and Next hour share one row');
   await ctx.showFuture();
+  assert(!ctx.OBSERVED_MODE.hidden && ctx.HOUR_MODE.hidden, 'Forecast has a visible return control');
   assert.equal(ctx.forecastWindows[0].id, 15, 'Expired windows are skipped');
   const params = new URL(image.url).searchParams;
   assert.equal(params.get('layers'), 'show:15');
@@ -103,6 +106,7 @@ async function run() {
   assert.equal(added.size, 1);
   const staleLayer = image;
   ctx.showObserved();
+  assert(ctx.OBSERVED_MODE.hidden && !ctx.HOUR_MODE.hidden, 'Radar restores the next-hour toggle');
   assert.equal(added.size, 0);
   assert.equal(restoredFrame, 1);
   assert(!ctx.PLAY_BTN.hidden && !ctx.LATEST_BTN.hidden);

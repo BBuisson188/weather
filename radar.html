@@ -373,6 +373,9 @@
     .radar-mode { display: flex; gap: 4px; }
     .radar-mode[hidden] { display: none; }
     .radar-mode .btn { padding-inline: 9px; }
+    .radar-mode .compact-label { align-self: center; margin-right: 4px; }
+    #radarViewLabel[hidden], #observedMode[hidden], #hourMode[hidden] { display: none; }
+    .alternate-view { border-top: 1px solid var(--line); padding-top: 12px; }
     .bottombar.is-projection .frame-time { color: #ffcf8a; }
     .bottombar.is-projection input[type="range"]::-webkit-slider-thumb { background: #ffcf8a; }
     .bottombar.is-projection input[type="range"]::-moz-range-thumb { background: #ffcf8a; }
@@ -418,16 +421,14 @@
         </button>
     <div class="bottombar" id="controlsCard">
       <div class="compact-head">
-        <div class="radar-mode" role="group" aria-label="Map mode">
-          <button class="btn" id="observedMode" aria-pressed="true" type="button">Radar</button>
-          <button class="btn" id="futureMode" aria-pressed="false" type="button">Next 3 days</button>
+        <div class="radar-mode" role="group" aria-label="Radar view controls">
+          <span class="compact-label" id="radarViewLabel">Radar</span>
+          <button class="btn" id="hourMode" aria-pressed="false" type="button">Next hour</button>
+          <button class="btn" id="observedMode" type="button" hidden>Back to radar</button>
         </div>
         <div class="compact-center">
           <div class="frame-time" id="frameTime">Loading frames&hellip;</div>
         </div>
-      </div>
-      <div class="radar-mode" id="futureModes">
-        <button class="btn" id="hourMode" aria-pressed="false" type="button">Next hour</button>
       </div>
       <div class="timeline-meta">
           <button class="btn icon-only" id="prevBtn" type="button" aria-label="Previous radar frame">
@@ -477,6 +478,10 @@
               <button class="btn is-subtle" id="allAlertsBtn" type="button">All NWS alerts</button>
             </div>
           </div>
+          <section class="alternate-view" aria-labelledby="alternateViewHeading">
+            <h2 id="alternateViewHeading">Alternate view</h2>
+            <button class="btn" id="futureMode" aria-pressed="false" type="button">Next 3 days forecast</button>
+          </section>
         </div>
       </div>
   </div>
@@ -1431,12 +1436,13 @@
       windRefreshToken++;
       if (map.hasLayer(windLayer)) map.removeLayer(windLayer);
       removeForecastOverlay();
-      OBSERVED_MODE.setAttribute('aria-pressed', 'false');
+      OBSERVED_MODE.hidden = false;
+      HOUR_MODE.hidden = true;
+      document.getElementById('radarViewLabel').hidden = true;
       FUTURE_MODE.setAttribute('aria-pressed', 'true');
       PLAY_BTN.hidden = false;
       PLAY_BTN.disabled = true;
       LATEST_BTN.hidden = true;
-      document.getElementById('futureModes').hidden = true;
       PREV_BTN.setAttribute('aria-label', 'Previous forecast window');
       NEXT_BTN.setAttribute('aria-label', 'Next forecast window');
       PREV_BTN.disabled = NEXT_BTN.disabled = TIMELINE.disabled = true;
@@ -1469,12 +1475,13 @@
       forecastGeneration++;
       clearTimeout(forecastMoveTimer);
       removeForecastOverlay();
-      OBSERVED_MODE.setAttribute('aria-pressed', 'true');
+      OBSERVED_MODE.hidden = true;
+      HOUR_MODE.hidden = false;
+      document.getElementById('radarViewLabel').hidden = false;
       FUTURE_MODE.setAttribute('aria-pressed', 'false');
       PLAY_BTN.hidden = LATEST_BTN.hidden = false;
       PLAY_BTN.disabled = false;
       PLAY_BTN.setAttribute('aria-label', 'Play radar loop');
-      document.getElementById('futureModes').hidden = false;
       setProjectionStyle(false);
       PREV_BTN.setAttribute('aria-label', 'Previous radar frame');
       NEXT_BTN.setAttribute('aria-label', 'Next radar frame');
@@ -1559,8 +1566,16 @@
         DRAWER_TOGGLE_BTN.focus();
       }
     });
-    OBSERVED_MODE.addEventListener('click', () => { if (futureMode) showObserved(); });
-    FUTURE_MODE.addEventListener('click', () => { if (!futureMode) showFuture(); });
+    OBSERVED_MODE.addEventListener('click', () => {
+      if (!futureMode) return;
+      showObserved();
+      HOUR_MODE.focus();
+    });
+    FUTURE_MODE.addEventListener('click', () => {
+      if (!CONTROLS_DRAWER.classList.contains('hidden-drawer')) toggleDrawer();
+      if (!futureMode) showFuture();
+      OBSERVED_MODE.focus();
+    });
     HOUR_MODE.addEventListener('click', toggleNextHour);
     document.querySelector('#futureLegend .legend-values').innerHTML = FORECAST_LEGEND.map(([amount, color]) => `<span><i style="background:${color}"></i>${amount}</span>`).join('');
     new ResizeObserver(() => {
