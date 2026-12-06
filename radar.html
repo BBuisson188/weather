@@ -359,6 +359,46 @@
     @media (prefers-reduced-motion: reduce) {
       .btn { transition: none; }
     }
+    .topbar, .bottombar, .drawer { background: #101d2b; border-radius: 14px; box-shadow: 0 8px 24px #0005; }
+    .topbar { width: max-content; max-width: calc(100% - 20px); padding: 5px; }
+    .topbar .btnrow { width: auto; flex-wrap: nowrap; }
+    .btn { border-radius: 9px; box-shadow: none; background: #1c2b3b; }
+    .btn[aria-pressed="true"] { background: #b9ddf8; color: #102438; }
+    .bottombar { padding: 8px 10px; gap: 4px; max-width: 580px; margin-inline: auto; }
+    .compact-head { margin: 0; flex-wrap: wrap; }
+    .frame-time { text-overflow: clip; white-space: normal; overflow: visible; }
+    .timeline-meta { margin: 0; justify-content: stretch; gap: 8px; }
+    .timeline-meta .timeline { flex: 1; display: flex; align-items: center; height: 38px; min-width: 36px; }
+    .timeline-meta input { margin: 0 2px; }
+    .radar-mode { display: flex; gap: 4px; }
+    .radar-mode[hidden] { display: none; }
+    .radar-mode .btn { padding-inline: 9px; }
+    .bottombar.is-projection .frame-time { color: #ffcf8a; }
+    .bottombar.is-projection input[type="range"]::-webkit-slider-thumb { background: #ffcf8a; }
+    .bottombar.is-projection input[type="range"]::-moz-range-thumb { background: #ffcf8a; }
+    .radar-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
+    .radar-meta a { color: inherit; }
+    .radar-meta [hidden], .timeline-meta [hidden] { display: none; }
+    #futureLegend .legend-values { display: flex; flex-wrap: wrap; gap: 4px 10px; padding-top: 5px; }
+    #futureLegend i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 2px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    #timelineHint:empty { display: none; }
+    #timelineHint { max-width: none; flex-basis: 100%; }
+    #alertMapStatus { font-weight: 600; }
+    .alert-disclosure { color: var(--muted); font-size: 11px; }
+    .alert-disclosure summary { cursor: pointer; }
+    .drawer { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 52px); left: 10px; width: min(345px, calc(100% - 20px)); max-height: calc(100dvh - 190px); overflow-y: auto; padding: 14px; margin: 0; border: 1px solid var(--line); pointer-events: auto; z-index: 3100; }
+    .drawer h2 { font-size: 14px; margin: 0 0 4px; }
+    .drawer .controls-left, .drawer .controls-right { width: auto; flex-wrap: wrap; justify-content: flex-start; }
+    .drawer .controls { gap: 12px; }
+    .drawer .opacity-control { min-height: 34px; }
+    .map-recenter { position: absolute; right: 10px; bottom: calc(var(--radar-toolbar-offset, 125px) + 86px); }
+    .leaflet-bottom { bottom: var(--radar-toolbar-offset, 125px); }
+    @media (pointer: coarse) {
+      .topbar .btn, .timeline-meta .btn, .radar-mode .btn, .drawer .btn { min-height: 44px; }
+      .timeline-meta .btn.icon-only { min-width: 44px; }
+      .drawer { top: calc(max(10px, env(safe-area-inset-top)) + 60px); }
+    }
   </style>
 </head>
 <body>
@@ -370,38 +410,26 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
           Back
         </a>
-        <button class="btn icon-only" id="recenterBtn" type="button" aria-label="Recenter radar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg>
-        </button>
-        <button class="btn icon-only" id="refreshRadarBtn" type="button" aria-label="Refresh radar frames">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
-        </button>
-        <button class="btn" id="mapToggleBtn" type="button" aria-label="Switch basemap">Map: Stadia</button>
+        <button class="btn" id="drawerToggleBtn" type="button" aria-controls="controlsDrawer" aria-expanded="false">Layers</button>
       </div>
     </div>
-
-    <div class="credit">Radar data source: <a href="https://www.rainviewer.com/" target="_blank" rel="noreferrer">RainViewer</a></div>
-
-    <div class="bottombar collapsed" id="controlsCard">
+    <button class="btn icon-only map-recenter" id="recenterBtn" type="button" aria-label="Recenter radar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="4"/></svg>
+        </button>
+    <div class="bottombar" id="controlsCard">
       <div class="compact-head">
-        <div class="compact-left">
-          <div class="compact-label">Timeline</div>
-          <div class="compact-note" id="timelineLabel">Latest frame</div>
+        <div class="radar-mode" role="group" aria-label="Map mode">
+          <button class="btn" id="observedMode" aria-pressed="true" type="button">Radar</button>
+          <button class="btn" id="futureMode" aria-pressed="false" type="button">Next 3 days</button>
         </div>
         <div class="compact-center">
           <div class="frame-time" id="frameTime">Loading frames&hellip;</div>
         </div>
-        <div class="compact-right">
-          <button class="btn icon-only collapse-btn" id="drawerToggleBtn" type="button" aria-label="Show or hide radar options" aria-expanded="false">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-        </div>
       </div>
-      <div class="timeline-caption" id="alertMapStatus" aria-live="polite" style="padding: 8px 0; line-height: 1.4">Checking NWS alert areas…</div>
-      <div class="timeline"><input id="timeline" type="range" min="0" max="0" value="0" step="1" /></div>
+      <div class="radar-mode" id="futureModes">
+        <button class="btn" id="hourMode" aria-pressed="false" type="button">Next hour</button>
+      </div>
       <div class="timeline-meta">
-        <div class="timeline-caption" id="timelineHint">Use the scrubber or play controls to step through frames.</div>
-        <div class="controls-left">
           <button class="btn icon-only" id="prevBtn" type="button" aria-label="Previous radar frame">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 20L9 12l10-8"/><path d="M5 19V5"/></svg>
           </button>
@@ -411,11 +439,27 @@
           <button class="btn icon-only" id="nextBtn" type="button" aria-label="Next radar frame">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4l10 8-10 8"/><path d="M19 5v14"/></svg>
           </button>
+          <div class="timeline"><input id="timeline" aria-label="Map time" type="range" min="0" max="0" value="0" step="1" /></div>
           <button class="btn" id="latestBtn" type="button">Latest</button>
-        </div>
       </div>
+      <div class="radar-meta timeline-caption">
+        <a id="observedCredit" href="https://www.rainviewer.com/" target="_blank" rel="noreferrer">RainViewer</a>
+        <a id="futureCredit" href="https://www.wpc.ncep.noaa.gov/qpf/" target="_blank" rel="noreferrer" hidden>NOAA forecast totals · in.</a>
+        <a id="nowcastCredit" href="https://github.com/JoshuaKimsey/LibreWXR" target="_blank" rel="noreferrer" hidden>LibreWXR radar nowcast</a>
+        <span id="timelineLabel"></span>
+        <details class="alert-disclosure"><summary>Alerts</summary><div id="alertMapStatus" aria-live="polite">Checking NWS alert areas…</div></details>
+        <div class="timeline-caption" id="timelineHint" role="status"></div>
+      </div>
+      <details id="futureLegend" class="timeline-caption" hidden><summary>Precipitation scale</summary><div class="legend-values"></div></details>
+    </div>
       <div class="drawer hidden-drawer" id="controlsDrawer">
         <div class="controls">
+          <h2>Map and radar</h2>
+          <div class="timeline-caption">Radar appearance and wind apply to past radar.</div>
+          <div class="controls-left">
+            <button class="btn" id="mapToggleBtn" type="button" aria-label="Switch basemap">Map: Stadia</button>
+            <button class="btn" id="refreshRadarBtn" type="button">Refresh</button>
+          </div>
           <div class="control-row">
             <div class="controls-left">
               <button class="btn is-active" id="radarBtn" type="button">Radar</button>
@@ -435,14 +479,13 @@
           </div>
         </div>
       </div>
-    </div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="nws-alerts.js"></script>
   <script>
     const STORAGE_KEY = "weather-location-v3";
-    const DEFAULT_LOCATION = { lat: 33.95, lon: -84.55, label: "Marietta, GA" };
+    const DEFAULT_LOCATION = { lat: 33.749, lon: -84.388, label: "Atlanta, GA" };
     const FRAME_TIME = document.getElementById("frameTime");
     const TIMELINE = document.getElementById("timeline");
     const PLAY_ICON = document.getElementById("playIcon");
@@ -465,6 +508,27 @@
     const CONTROLS_CARD = document.getElementById("controlsCard");
     const CONTROLS_DRAWER = document.getElementById("controlsDrawer");
     const DRAWER_TOGGLE_BTN = document.getElementById("drawerToggleBtn");
+    const OBSERVED_MODE = document.getElementById("observedMode");
+    const FUTURE_MODE = document.getElementById("futureMode");
+    const HOUR_MODE = document.getElementById("hourMode");
+    const NOWCAST_HOST = "https://api.librewxr.net";
+    const QPF_URL = "https://mapservices.weather.noaa.gov/vector/rest/services/precip/wpc_qpf/MapServer";
+    const FORECAST_LEGEND = [[0.01, '#7fff00'], [0.10, '#00ff00'], [0.25, '#088b00'], [0.50, '#104e8b'], [0.75, '#1e90ff'], [1, '#00b2ee'], [1.25, '#00eeee'], [1.50, '#8968cd'], [1.75, '#912cee'], [2, '#8b008b'], [2.5, '#8b0000'], [3, '#ff0000'], [4, '#ee4000'], [5, '#ff7f00'], [7, '#ce8500'], [10, '#ffd700'], [15, '#ffff00'], [20, '#ffc0b7']];
+    let futureMode = false;
+    let nextHourEnabled = false;
+    let nextHourLoading = false;
+    let nextHourMessage = '';
+    let radarIndex = 0;
+    let nowcastFrames = [];
+    const preloadedNowcastLayers = new Map();
+    let overlayReady = false;
+    let nowcastTileTimer;
+    let forecastWindows = [];
+    let forecastLoadedAt = 0;
+    let forecastIndex = 0;
+    let forecastLayer = null;
+    let forecastGeneration = 0;
+    let forecastMoveTimer;
     const RADAR_OPACITY_INPUT = document.getElementById("radarOpacity");
     const RADAR_OPACITY_VALUE = document.getElementById("radarOpacityValue");
 
@@ -493,12 +557,16 @@
       try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch { return null; }
     }
     function getLocation() {
-      const qLat = Number(params.get("lat"));
-      const qLon = Number(params.get("lon"));
-      const qLabel = params.get("label");
-      if (Number.isFinite(qLat) && Number.isFinite(qLon)) return { lat: qLat, lon: qLon, label: qLabel || "Saved location" };
-      const saved = loadSavedLocation();
-      if (saved?.lat && saved?.lon) return saved;
+      const requested = { lat: params.get("lat"), lon: params.get("lon"), label: params.get("label") };
+      for (const candidate of [requested, loadSavedLocation()]) {
+        if (!candidate) continue;
+        const coordinate = value => typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+        const lat = coordinate(candidate.lat);
+        const lon = coordinate(candidate.lon);
+        if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+          return { lat, lon, label: candidate.label || 'Saved location' };
+        }
+      }
       return DEFAULT_LOCATION;
     }
     const locationData = getLocation();
@@ -574,7 +642,7 @@
       if (baseLayer && map.hasLayer(baseLayer)) map.removeLayer(baseLayer);
       baseLayer = activeBasemap === 'stadia' ? createStadiaBasemap() : createOsmFallbackBasemap();
       baseLayer.on('tileerror', () => {
-        if (activeBasemap === 'stadia') TIMELINE_HINT.textContent = "Stadia tile authentication failed. Use the Map button to switch to OSM.";
+        if (activeBasemap === 'stadia') TIMELINE_HINT.textContent = "Map tiles unavailable. Switch map style in Layers.";
       });
       baseLayer.addTo(map);
       updateMapToggleLabel();
@@ -585,7 +653,7 @@
     }
 
     initBasemap();
-    [document.querySelector('.topbar'), document.getElementById('controlsCard'), document.querySelector('.credit')].forEach((element) => {
+    [document.querySelector('.topbar'), CONTROLS_CARD, CONTROLS_DRAWER].forEach((element) => {
       if (!element) return;
       L.DomEvent.disableClickPropagation(element);
       L.DomEvent.disableScrollPropagation(element);
@@ -820,13 +888,14 @@
     }
 
     function renderFrame(index) {
-      if (!frames.length) return;
+      if (futureMode || !frames.length) return;
       animationIndex = (index + frames.length) % frames.length;
       const frame = frames[animationIndex];
       TIMELINE.value = String(animationIndex);
       FRAME_TIME.textContent = frameLabel(frame);
+      TIMELINE.setAttribute('aria-valuetext', FRAME_TIME.textContent);
       TIMELINE_LABEL.textContent = `${animationIndex + 1} of ${frames.length}`;
-      TIMELINE_HINT.textContent = 'Use the scrubber or play controls to step through the last two hours.';
+      TIMELINE_HINT.textContent = nextHourMessage;
       if (windVisible && windSampleData) renderWindOverlayAt(new Date(frame.time * 1000));
       if (!radarVisible) return;
       const oldLayer = radarLayer;
@@ -875,6 +944,7 @@
       clearInterval(timer);
       timer = null;
       PLAY_ICON.innerHTML = '<path d="M8 5v14l11-7z"/>';
+      PLAY_BTN.setAttribute('aria-label', futureMode ? 'Play three-day forecast' : 'Play radar loop');
     }
 
     function updateAlertButtons() {
@@ -1001,6 +1071,8 @@
         });
         if (alertMode !== 'none' && features.length) alertsLayer.addTo(map);
         const count = selected.length;
+        const summary = status.previousElementSibling;
+        if (summary) summary.textContent = count ? `Alerts (${count})` : 'Alerts';
         SEVERE_ALERTS_BTN.textContent = count && alertMode === 'severe' ? `Severe alerts (${count})` : 'Severe alerts';
         ALL_ALERTS_BTN.textContent = count && alertMode === 'all' ? `All NWS alerts (${count})` : 'All NWS alerts';
         status.textContent = `${snapshot.region}: ${count ? `${count} active alert${count === 1 ? '' : 's'}` : 'No active alerts'} · Red/orange: warnings · Yellow: watches · Blue: flood alerts.${mapped.missingCount ? ` ${mapped.missingCount} alert area${mapped.missingCount === 1 ? '' : 's'} not fully mapped; tap Refresh to retry missing boundaries.` : ''}`;
@@ -1011,6 +1083,7 @@
         ALL_ALERTS_BTN.textContent = 'All NWS alerts';
         if (alertsLayer) { map.removeLayer(alertsLayer); alertsLayer = null; }
         status.textContent = 'Could not update NWS alert areas. Tap Refresh to retry; no current coverage confirmed.';
+        if (status.previousElementSibling) status.previousElementSibling.textContent = 'Alerts unavailable';
       }
       updateAlertButtons();
     }
@@ -1022,7 +1095,9 @@
         if (alertsLayer && map.hasLayer(alertsLayer)) map.removeLayer(alertsLayer);
         SEVERE_ALERTS_BTN.textContent = 'Severe alerts';
         ALL_ALERTS_BTN.textContent = 'All NWS alerts';
-        document.getElementById('alertMapStatus').textContent = 'NWS alert areas hidden. Enable All NWS alerts to show watches, warnings, and flood areas.';
+        const status = document.getElementById('alertMapStatus');
+        status.textContent = 'NWS alert areas hidden. Enable All NWS alerts to show watches, warnings, and flood areas.';
+        if (status.previousElementSibling) status.previousElementSibling.textContent = 'Alerts off';
       } else {
         loadAlerts();
       }
@@ -1030,11 +1105,25 @@
     }
 
     function startLoop() {
-      if (!frames.length) return;
+      if (futureMode ? TIMELINE.disabled || forecastWindows.length < 2 : !frames.length) return;
+      clearTimeout(forecastMoveTimer);
       playing = true;
       PLAY_ICON.innerHTML = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+      PLAY_BTN.setAttribute('aria-label', futureMode ? 'Pause three-day forecast' : 'Pause radar loop');
       clearInterval(timer);
-      timer = setInterval(() => renderFrame(animationIndex + 1), 550);
+      timer = setInterval(() => {
+        if (futureMode) {
+          if (overlayReady) renderForecastWindow((forecastIndex + 1) % forecastWindows.length);
+        } else if (radarIndex < frames.length || overlayReady) {
+          const nextIndex = radarIndex + 1;
+          const firstProjection = preloadedNowcastLayers.get(nowcastFrames[0]?.time);
+          if (nextIndex === frames.length && firstProjection?.isLoading()) {
+            renderRadarTimeline(0);
+          } else {
+            renderRadarTimeline(nextIndex);
+          }
+        }
+      }, futureMode ? 2200 : 550);
     }
 
     function toggleLoop() {
@@ -1051,31 +1140,34 @@
         pastFrames = Array.isArray(data.radar?.past) ? data.radar.past : [];
         if (!pastFrames.length) throw new Error("No radar frames available");
         frames = pastFrames;
-        TIMELINE.max = String(frames.length - 1);
+        if (futureMode) return;
+        syncRadarTimeline();
+        updateNowcastPreload();
         updateAppearanceButtons();
-        renderFrame(frames.length - 1);
+        renderRadarTimeline(frames.length - 1);
         preloadInitialRadarTiles();
       } catch (error) {
         console.error(error);
+        if (futureMode) return;
         FRAME_TIME.textContent = "Radar unavailable";
         TIMELINE_HINT.textContent = 'RainViewer did not return usable frames.';
       }
     }
 
     function refreshActiveFrame() {
-      if (!frames.length) return;
+      if (futureMode || !frames.length) return;
       swapToken++;
       if (radarLayer && map.hasLayer(radarLayer)) {
         map.removeLayer(radarLayer);
         radarLayer = null;
       }
-      if (radarVisible) renderFrame(animationIndex);
+      if (radarVisible && radarIndex < frames.length) renderRadarTimeline(radarIndex);
     }
 
     function setWindVisibility(nextVisible) {
       windVisible = nextVisible;
       updateAppearanceButtons();
-      if (windVisible) refreshWindOverlay(currentFrameDate());
+      if (windVisible && !futureMode && radarIndex < frames.length) refreshWindOverlay(currentFrameDate());
       else {
         windSampleData = null;
         windSamplePoints = [];
@@ -1084,14 +1176,331 @@
     }
 
     function toggleDrawer() {
-      const collapsed = CONTROLS_CARD.classList.toggle('collapsed');
+      const collapsed = !CONTROLS_DRAWER.classList.contains('hidden-drawer');
       CONTROLS_DRAWER.classList.toggle('hidden-drawer', collapsed);
       DRAWER_TOGGLE_BTN.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     }
 
+    function forecastTime(value) {
+      return Date.parse(String(value || '').replace(' ', 'T') + 'Z');
+    }
+
+    async function loadForecastWindows() {
+      const results = await Promise.allSettled(Array.from({ length: 13 }, async (_, index) => {
+        const id = index + 13;
+        const params = new URLSearchParams({
+          where: '1=1', outFields: 'start_time,end_time', returnGeometry: 'false', resultRecordCount: '1', f: 'json'
+        });
+        const response = await fetch(`${QPF_URL}/${id}/query?${params}`, { signal: AbortSignal.timeout(12000) });
+        if (!response.ok) throw new Error('Forecast metadata unavailable');
+        const data = await response.json();
+        const attributes = data.features?.[0]?.attributes;
+        const start = forecastTime(attributes?.start_time);
+        const end = forecastTime(attributes?.end_time);
+        return Number.isFinite(start) && Number.isFinite(end) && start < end ? { id, start, end } : null;
+      }));
+      return results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : [])
+        .filter(window => window.end > Date.now()).sort((a, b) => a.start - b.start)
+        .filter((window, index, ordered) => !index || window.start >= ordered[index - 1].end);
+    }
+
+    function removeForecastOverlay() {
+      overlayReady = false;
+      clearTimeout(nowcastTileTimer);
+      if (!forecastLayer) return;
+      if ([...preloadedNowcastLayers.values()].includes(forecastLayer)) forecastLayer.setOpacity(0);
+      else map.removeLayer(forecastLayer);
+      forecastLayer = null;
+    }
+
+    function updateNowcastPreload() {
+      const wanted = !futureMode && nextHourEnabled ? nowcastFrames.slice(0, 6) : [];
+      const timestamps = new Set(wanted.map(frame => frame.time));
+      for (const [time, layer] of preloadedNowcastLayers) {
+        if (timestamps.has(time)) continue;
+        preloadedNowcastLayers.delete(time);
+        if (forecastLayer === layer) removeForecastOverlay();
+        else map.removeLayer(layer);
+      }
+      for (const frame of wanted) {
+        if (preloadedNowcastLayers.has(frame.time)) continue;
+        const layer = L.tileLayer(NOWCAST_HOST + frame.path + '/256/{z}/{x}/{y}/7/1_0.png', {
+          pane: 'radarPane', opacity: 0, maxNativeZoom: 12, keepBuffer: 0, updateWhenIdle: true
+        });
+        layer.on('loading', () => { layer.nowcastFailed = false; });
+        layer.on('tileerror', () => { layer.nowcastFailed = true; });
+        preloadedNowcastLayers.set(frame.time, layer);
+        layer.addTo(map);
+      }
+    }
+
+    function renderForecastWindow(index, loadOverlay = true) {
+      if (!futureMode || !forecastWindows.length) return;
+      clearTimeout(forecastMoveTimer);
+      forecastIndex = Math.max(0, Math.min(index, forecastWindows.length - 1));
+      const window = forecastWindows[forecastIndex];
+      const label = new Intl.DateTimeFormat([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+      FRAME_TIME.textContent = label.formatRange(new Date(window.start), new Date(window.end));
+      TIMELINE.value = String(forecastIndex);
+      TIMELINE.setAttribute('aria-valuetext', FRAME_TIME.textContent);
+      TIMELINE_LABEL.textContent = `${forecastIndex + 1} of ${forecastWindows.length}`;
+      PREV_BTN.disabled = forecastIndex === 0;
+      NEXT_BTN.disabled = forecastIndex === forecastWindows.length - 1;
+      removeForecastOverlay();
+      if (!loadOverlay) {
+        TIMELINE_HINT.textContent = 'Selecting forecast window…';
+        forecastMoveTimer = setTimeout(() => renderForecastWindow(forecastIndex), 220);
+        return;
+      }
+      TIMELINE_HINT.textContent = 'Loading forecast overlay…';
+      const bounds = map.getBounds();
+      const crs = map.options.crs;
+      const sw = crs.project(bounds.getSouthWest());
+      const ne = crs.project(bounds.getNorthEast());
+      const mapSize = map.getSize();
+      const scale = Math.min(1, 1200 / Math.max(mapSize.x, mapSize.y));
+      const params = new URLSearchParams({
+        bbox: [sw.x, sw.y, ne.x, ne.y].join(','), bboxSR: '3857', imageSR: '3857',
+        size: [Math.round(mapSize.x * scale), Math.round(mapSize.y * scale)].join(','),
+        format: 'png32', transparent: 'true', layers: `show:${window.id}`, f: 'image',
+        layerDefs: JSON.stringify({ [window.id]: 'qpf > 0' })
+      });
+      forecastLayer = L.imageOverlay(`${QPF_URL}/export?${params}`, bounds, { pane: 'radarPane', opacity: .7 });
+      const layer = forecastLayer;
+      const timeout = setTimeout(() => {
+        if (forecastLayer === layer) {
+          removeForecastOverlay();
+          stopLoop();
+          TIMELINE_HINT.textContent = 'Forecast overlay timed out. Use Refresh in Layers to retry.';
+        }
+      }, 15000);
+      layer.once('load', () => {
+        clearTimeout(timeout);
+        if (forecastLayer === layer) {
+          overlayReady = true;
+          TIMELINE_HINT.textContent = '';
+        }
+      });
+      layer.once('error', () => {
+        clearTimeout(timeout);
+        if (forecastLayer === layer) {
+          removeForecastOverlay();
+          stopLoop();
+          TIMELINE_HINT.textContent = 'Forecast overlay unavailable. Use Refresh in Layers to retry.';
+        }
+      });
+      layer.addTo(map);
+    }
+
+    async function loadNowcastFrames() {
+      const response = await fetch(NOWCAST_HOST + '/public/weather-maps.json', { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error('Radar nowcast unavailable');
+      const data = await response.json();
+      const valid = frame => Number.isSafeInteger(frame?.time) && frame.path === `/v2/radar/${frame.time}`;
+      const past = Array.isArray(data.radar?.past) ? data.radar.past : [];
+      const future = Array.isArray(data.radar?.nowcast) ? data.radar.nowcast : [];
+      const now = Date.now() / 1000;
+      const observed = past.filter(frame => valid(frame) && frame.time <= now)
+        .sort((a, b) => b.time - a.time)[0];
+      if (!observed || now - observed.time > 1800) throw new Error('Recent radar unavailable');
+      const projections = future.filter(frame => valid(frame) && frame.time > now && frame.time - observed.time <= 3600)
+        .sort((a, b) => a.time - b.time)
+        .filter((frame, index, list) => !index || frame.time !== list[index - 1].time);
+      if (!projections.length) throw new Error('Current radar projections unavailable');
+      return projections;
+    }
+
+    function setProjectionStyle(active) {
+      CONTROLS_CARD.classList.toggle('is-projection', active);
+      document.getElementById('nowcastCredit').hidden = !active;
+      document.getElementById('observedCredit').hidden = futureMode || active;
+    }
+
+    function syncRadarTimeline() {
+      const latest = frames.at(-1)?.time ?? 0;
+      nowcastFrames = nowcastFrames.filter(frame => frame.time > latest);
+      TIMELINE.max = String(Math.max(0, frames.length + nowcastFrames.length - 1));
+      HOUR_MODE.setAttribute('aria-pressed', String(nextHourEnabled));
+    }
+
+    function renderRadarTimeline(index) {
+      if (futureMode || !frames.length) return;
+      if (nowcastFrames.length && nowcastFrames.at(-1).time * 1000 <= Date.now()) {
+        nowcastFrames = [];
+        nextHourMessage = 'Projection expired. Refresh in Layers for the latest frames.';
+        updateNowcastPreload();
+      }
+      syncRadarTimeline();
+      const count = frames.length + nowcastFrames.length;
+      radarIndex = (index % count + count) % count;
+      const frame = nowcastFrames[radarIndex - frames.length];
+      setProjectionStyle(Boolean(frame));
+      removeForecastOverlay();
+      if (!frame) {
+        renderFrame(radarIndex);
+        return;
+      }
+      swapToken++;
+      if (radarLayer) map.removeLayer(radarLayer);
+      radarLayer = null;
+      if (map.hasLayer(windLayer)) map.removeLayer(windLayer);
+      windRefreshToken++;
+      renderNowcastFrame(frame);
+    }
+
+    function renderNowcastFrame(frame) {
+      const label = new Date(frame.time * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      FRAME_TIME.textContent = `Forecast · ${label}`;
+      TIMELINE.value = String(radarIndex);
+      TIMELINE.setAttribute('aria-valuetext', FRAME_TIME.textContent);
+      TIMELINE_LABEL.textContent = `+${Math.round((frame.time - frames.at(-1).time) / 60)} min from latest radar`;
+      TIMELINE_HINT.textContent = 'Loading radar tiles…';
+      const layer = preloadedNowcastLayers.get(frame.time);
+      forecastLayer = layer;
+      layer.setOpacity(.8);
+      const finish = () => {
+        if (forecastLayer !== layer) return;
+        clearTimeout(nowcastTileTimer);
+        overlayReady = true;
+        TIMELINE_HINT.textContent = layer.nowcastFailed ? 'Some radar tiles are unavailable.' : '';
+      };
+      if (!layer.isLoading()) {
+        finish();
+        return;
+      }
+      layer.once('load', finish);
+      nowcastTileTimer = setTimeout(() => {
+        if (forecastLayer !== layer) return;
+        removeForecastOverlay();
+        overlayReady = true;
+        TIMELINE_HINT.textContent = 'Radar tiles timed out. Refresh in Layers to retry.';
+      }, 12000);
+    }
+
+    async function loadNextHour() {
+      const generation = ++forecastGeneration;
+      nextHourLoading = true;
+      nextHourMessage = 'Loading next-hour projection…';
+      TIMELINE_HINT.textContent = nextHourMessage;
+      try {
+        const projections = await loadNowcastFrames();
+        if (generation !== forecastGeneration || futureMode || !nextHourEnabled) return;
+        nowcastFrames = projections.filter(frame => frame.time > (frames.at(-1)?.time ?? 0)).slice(0, 6);
+        nextHourMessage = nowcastFrames.length ? '' : 'No newer projection frames are available.';
+      } catch {
+        if (generation !== forecastGeneration) return;
+        nowcastFrames = [];
+        nextHourMessage = 'Next-hour projection unavailable. Refresh in Layers to retry.';
+      } finally {
+        if (generation === forecastGeneration) {
+          nextHourLoading = false;
+          syncRadarTimeline();
+          updateNowcastPreload();
+          TIMELINE_HINT.textContent = nextHourMessage;
+        }
+      }
+    }
+
+    function toggleNextHour() {
+      nextHourEnabled = !nextHourEnabled;
+      if (!nextHourEnabled) {
+        clearTimeout(forecastMoveTimer);
+        forecastGeneration++;
+        nextHourLoading = false;
+        nowcastFrames = [];
+        nextHourMessage = '';
+        updateNowcastPreload();
+        renderRadarTimeline(Math.min(radarIndex, Math.max(0, frames.length - 1)));
+      }
+      syncRadarTimeline();
+      if (nextHourEnabled) loadNextHour();
+    }
+
+    async function showFuture(force = false) {
+      const generation = ++forecastGeneration;
+      futureMode = true;
+      nextHourLoading = false;
+      updateNowcastPreload();
+      setProjectionStyle(false);
+      clearTimeout(forecastMoveTimer);
+      stopLoop();
+      cancelInitialRadarPreload();
+      swapToken++;
+      if (radarLayer) map.removeLayer(radarLayer);
+      radarLayer = null;
+      windRefreshToken++;
+      if (map.hasLayer(windLayer)) map.removeLayer(windLayer);
+      removeForecastOverlay();
+      OBSERVED_MODE.setAttribute('aria-pressed', 'false');
+      FUTURE_MODE.setAttribute('aria-pressed', 'true');
+      PLAY_BTN.hidden = false;
+      PLAY_BTN.disabled = true;
+      LATEST_BTN.hidden = true;
+      document.getElementById('futureModes').hidden = true;
+      PREV_BTN.setAttribute('aria-label', 'Previous forecast window');
+      NEXT_BTN.setAttribute('aria-label', 'Next forecast window');
+      PREV_BTN.disabled = NEXT_BTN.disabled = TIMELINE.disabled = true;
+      document.getElementById('futureCredit').hidden = false;
+      document.getElementById('futureLegend').hidden = false;
+      FRAME_TIME.textContent = 'Loading forecast…';
+      TIMELINE_LABEL.textContent = '';
+      TIMELINE_HINT.textContent = '';
+      if (force || Date.now() - forecastLoadedAt > 30 * 60 * 1000) {
+        const windows = await loadForecastWindows();
+        if (!futureMode || generation !== forecastGeneration) return;
+        forecastWindows = windows;
+        if (windows.length) forecastLoadedAt = Date.now();
+      }
+      forecastWindows = forecastWindows.filter(window => window.end > Date.now());
+      if (!forecastWindows.length) {
+        FRAME_TIME.textContent = 'Forecast unavailable';
+        TIMELINE_HINT.textContent = 'Use Refresh in Layers to retry.';
+        return;
+      }
+      TIMELINE.max = String(forecastWindows.length - 1);
+      TIMELINE.disabled = false;
+      PLAY_BTN.disabled = forecastWindows.length < 2;
+      renderForecastWindow(0);
+    }
+
+    function showObserved() {
+      futureMode = false;
+      stopLoop();
+      forecastGeneration++;
+      clearTimeout(forecastMoveTimer);
+      removeForecastOverlay();
+      OBSERVED_MODE.setAttribute('aria-pressed', 'true');
+      FUTURE_MODE.setAttribute('aria-pressed', 'false');
+      PLAY_BTN.hidden = LATEST_BTN.hidden = false;
+      PLAY_BTN.disabled = false;
+      PLAY_BTN.setAttribute('aria-label', 'Play radar loop');
+      document.getElementById('futureModes').hidden = false;
+      setProjectionStyle(false);
+      PREV_BTN.setAttribute('aria-label', 'Previous radar frame');
+      NEXT_BTN.setAttribute('aria-label', 'Next radar frame');
+      PREV_BTN.disabled = NEXT_BTN.disabled = TIMELINE.disabled = false;
+      document.getElementById('futureCredit').hidden = true;
+      document.getElementById('futureLegend').hidden = true;
+      TIMELINE_HINT.textContent = '';
+      syncRadarTimeline();
+      updateNowcastPreload();
+      if (frames.length) renderRadarTimeline(animationIndex);
+      else loadRadarFrames();
+      if (windVisible) refreshWindOverlay(currentFrameDate());
+      if (nextHourEnabled && !nowcastFrames.length) loadNextHour();
+    }
+
     TIMELINE.addEventListener("input", () => {
       stopLoop();
-      renderFrame(Number(TIMELINE.value));
+      if (!futureMode && Number(TIMELINE.value) >= frames.length) {
+        const index = Number(TIMELINE.value);
+        clearTimeout(forecastMoveTimer);
+        forecastMoveTimer = setTimeout(() => renderRadarTimeline(index), 180);
+      } else if (futureMode) renderForecastWindow(Number(TIMELINE.value), false);
+      else {
+        clearTimeout(forecastMoveTimer);
+        renderRadarTimeline(Number(TIMELINE.value));
+      }
     });
     function returnToWeather(event) {
       event.preventDefault();
@@ -1102,10 +1511,23 @@
     BACK_BTN.addEventListener("pointerup", returnToWeather);
     BACK_BTN.addEventListener("click", returnToWeather);
     PLAY_BTN.addEventListener("click", toggleLoop);
-    PREV_BTN.addEventListener("click", () => { stopLoop(); renderFrame(animationIndex - 1); });
-    NEXT_BTN.addEventListener("click", () => { stopLoop(); renderFrame(animationIndex + 1); });
-    LATEST_BTN.addEventListener("click", () => { stopLoop(); renderFrame(frames.length - 1); });
-    REFRESH_BTN.addEventListener("click", async () => { if (alertMode !== 'none') loadAlerts(true); await loadRadarFrames(); });
+    function stepFrame(direction) {
+      stopLoop();
+      clearTimeout(forecastMoveTimer);
+      if (!futureMode) renderRadarTimeline(radarIndex + direction);
+      else renderForecastWindow(forecastIndex + direction);
+    }
+    PREV_BTN.addEventListener("click", () => stepFrame(-1));
+    NEXT_BTN.addEventListener("click", () => stepFrame(1));
+    LATEST_BTN.addEventListener("click", () => { stopLoop(); clearTimeout(forecastMoveTimer); renderRadarTimeline(frames.length - 1); });
+    REFRESH_BTN.addEventListener("click", async () => {
+      if (alertMode !== 'none') loadAlerts(true);
+      if (futureMode) showFuture(true);
+      else {
+        await loadRadarFrames();
+        if (!futureMode && nextHourEnabled && !nextHourLoading) loadNextHour();
+      }
+    });
     MAP_TOGGLE_BTN.addEventListener("click", () => {
       setBasemap(activeBasemap === 'stadia' ? 'osm' : 'stadia');
     });
@@ -1130,8 +1552,25 @@
     SEVERE_ALERTS_BTN.addEventListener("click", () => setAlertMode('severe'));
     ALL_ALERTS_BTN.addEventListener("click", () => setAlertMode('all'));
     DRAWER_TOGGLE_BTN.addEventListener("click", toggleDrawer);
+    map.on('click', () => { if (!CONTROLS_DRAWER.classList.contains('hidden-drawer')) toggleDrawer(); });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !CONTROLS_DRAWER.classList.contains('hidden-drawer')) {
+        toggleDrawer();
+        DRAWER_TOGGLE_BTN.focus();
+      }
+    });
+    OBSERVED_MODE.addEventListener('click', () => { if (futureMode) showObserved(); });
+    FUTURE_MODE.addEventListener('click', () => { if (!futureMode) showFuture(); });
+    HOUR_MODE.addEventListener('click', toggleNextHour);
+    document.querySelector('#futureLegend .legend-values').innerHTML = FORECAST_LEGEND.map(([amount, color]) => `<span><i style="background:${color}"></i>${amount}</span>`).join('');
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty('--radar-toolbar-offset', `${window.innerHeight - CONTROLS_CARD.getBoundingClientRect().top + 5}px`);
+    }).observe(CONTROLS_CARD);
     map.on('moveend zoomend', () => {
-      if (windVisible) refreshWindOverlay();
+      if (futureMode) {
+        clearTimeout(forecastMoveTimer);
+        forecastMoveTimer = setTimeout(() => { if (!TIMELINE.disabled) renderForecastWindow(forecastIndex); }, 200);
+      } else if (radarIndex < frames.length && windVisible) refreshWindOverlay();
     });
     map.on('movestart zoomstart resize', cancelInitialRadarPreload);
 
