@@ -451,7 +451,7 @@
         <span id="timelineLabel"></span>
         <span id="lightningReadout" class="lightning-status" hidden>
           <span id="lightningStatus" role="status"></span>
-          <a href="https://librewxr.net/" target="_blank" rel="noreferrer">LibreWXR</a>
+          <a id="lightningSource" href="https://librewxr.net/" target="_blank" rel="noreferrer">LibreWXR</a>
         </span>
         <details class="alert-disclosure"><summary>Alerts</summary><div id="alertMapStatus" aria-live="polite">Checking NWS alert areas…</div></details>
         <div class="timeline-caption" id="timelineHint" role="status"></div>
@@ -600,6 +600,9 @@
     const lightningButton = document.getElementById('lightningBtn');
     const lightningReadout = document.getElementById('lightningReadout');
     const lightningStatus = document.getElementById('lightningStatus');
+    const lightningSource = document.getElementById('lightningSource');
+    let lightningDensityLayer = null;
+    let lightningDensityFailed = false;
     let lightningEnabled = false;
     let lightningRequest = null;
     let lightningRefreshTimer;
@@ -1342,7 +1345,29 @@
 
     function clearLightning() {
       lightningLayer.clearLayers();
+      setLightningDensity(false);
       lightningReadout.hidden = true;
+    }
+
+    function setLightningDensity(visible) {
+      if (!visible) {
+        if (lightningDensityLayer && map.hasLayer(lightningDensityLayer)) map.removeLayer(lightningDensityLayer);
+        return;
+      }
+      if (!lightningDensityLayer) {
+        lightningDensityLayer = L.tileLayer.wms('https://nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows', {
+          layers: 'ldn_lightning_strike_density', styles: 'lightning_density',
+          format: 'image/png', transparent: true, version: '1.1.1',
+          pane: 'lightningPane', opacity: .8, updateWhenIdle: true
+        });
+        lightningDensityLayer.on('tileerror', () => {
+          lightningDensityFailed = true;
+          if (!map.hasLayer(lightningDensityLayer)) return;
+          setLightningDensity(false);
+          lightningStatus.textContent = 'Lightning feeds unavailable.';
+        });
+      }
+      if (!map.hasLayer(lightningDensityLayer)) lightningDensityLayer.addTo(map);
     }
 
     function lightningPoints(payload) {
@@ -1357,19 +1382,29 @@
     }
 
     function renderLightning() {
-      clearLightning();
-      if (!lightningEnabled || futureMode || (frames.length > 0 && radarIndex >= frames.length)) return;
+      if (!lightningEnabled || futureMode || (frames.length > 0 && radarIndex >= frames.length)) {
+        clearLightning();
+        return;
+      }
+      lightningLayer.clearLayers();
       lightningReadout.hidden = false;
+      const frame = frames[animationIndex];
+      const latest = !frame || animationIndex === frames.length - 1;
+      if (lightningData?.stale || lightningData?.unavailable) {
+        lightningSource.href = 'https://ocean.weather.gov/lightning/lightning_pdd.php';
+        lightningSource.textContent = 'NOAA/NWS nowCOAST · Vaisala NLDN/GLD360';
+        setLightningDensity(latest && !lightningDensityFailed);
+        lightningStatus.textContent = lightningDensityFailed ? 'Lightning feeds unavailable.'
+          : latest ? 'Lightning density · latest 15-minute period' : 'Select Latest for NOAA lightning density.';
+        return;
+      }
+      setLightningDensity(false);
+      lightningSource.href = 'https://librewxr.net/';
+      lightningSource.textContent = 'LibreWXR';
       if (!lightningData) {
         lightningStatus.textContent = lightningMessage;
         return;
       }
-      if (lightningData.stale) {
-        lightningStatus.textContent = 'Satellite lightning feed delayed.';
-        return;
-      }
-      const frame = frames[animationIndex];
-      const latest = !frame || animationIndex === frames.length - 1;
       const end = latest ? Date.now() : frame.time * 1000;
       if (end < lightningData.checkedAt - 20 * 60000) {
         lightningStatus.textContent = 'Select Latest for recent lightning.';
@@ -1405,6 +1440,8 @@
     async function loadLightning() {
       if (!lightningEnabled || futureMode || document.hidden) return;
       lightningRequest?.abort();
+      lightningDensityFailed = false;
+      if (lightningDensityLayer && map.hasLayer(lightningDensityLayer)) lightningDensityLayer.redraw();
       const request = new AbortController();
       lightningRequest = request;
       const timeout = setTimeout(() => request.abort(), 10000);
@@ -1427,8 +1464,7 @@
         lightningData = { points, stale, checkedAt: Date.now() };
       } catch {
         if (lightningRequest !== request) return;
-        lightningData = null;
-        lightningMessage = 'Lightning feed unavailable.';
+        lightningData = { unavailable: true };
       } finally {
         clearTimeout(timeout);
         if (lightningRequest === request) {

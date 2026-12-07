@@ -81,10 +81,12 @@ async function run() {
   assert.equal(points[0].lat, 33.75);
   assert.throws(() => ctx.lightningPoints({ error: 'feed down' }));
   const markers = [];
+  let densityVisible = false;
   Object.assign(ctx, {
     lightningLayer: { clearLayers() { markers.length = 0; } }, lightningReadout: {}, lightningStatus: {},
     lightningRenderer: {}, lightningEnabled: true, lightningData: { points, checkedAt: base * 1000 },
-    lightningMessage: ''
+    lightningMessage: '', lightningSource: {}, lightningDensityFailed: false,
+    setLightningDensity(visible) { densityVisible = visible; }
   });
   ctx.L.circleMarker = (position, options) => ({ addTo() { markers.push({ position, options }); } });
   vm.runInContext(['clearLightning', 'renderLightning', 'lightningFeedDelayed'].map(extract).join('\n'), ctx);
@@ -95,7 +97,12 @@ async function run() {
   ctx.lightningData = { points: [], stale: true, checkedAt: base * 1000 };
   ctx.renderLightning();
   assert.equal(markers.length, 0);
-  assert.match(ctx.lightningStatus.textContent, /feed delayed/);
+  assert.equal(densityVisible, true, 'Latest radar shows NOAA density when the satellite feed is stale');
+  assert.match(ctx.lightningStatus.textContent, /Lightning density/);
+  ctx.animationIndex = 0;
+  ctx.renderLightning();
+  assert.equal(densityVisible, false, 'The latest density image is hidden on historical frames');
+  ctx.animationIndex = 1;
   const fetchFixture = ctx.fetch;
   ctx.fetch = async () => ({ ok: true, json: async () => ({ lightning: { satellites: { goes18: { stale: true }, goes19: { stale: true } } } }) });
   assert(await ctx.lightningFeedDelayed([-86, 32, -82, 36]));
