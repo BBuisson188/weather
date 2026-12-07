@@ -69,10 +69,17 @@ async function run() {
     nextHourEnabled: false, nextHourLoading: false, nextHourMessage: '', radarIndex: 1,
     nowcastFrames: [], preloadedNowcastLayers: new Map(), overlayReady: false, nowcastTileTimer: null,
     CONTROLS_CARD: { classList: { toggle() {} } }, PLAY_ICON: {}, playing: false, timer: null,
+    lightningEnabled: false, clearLightning() {}, resetLightning() {},
     windVisible: false, frames: [frame(base - 1200), frame(base - 600)], animationIndex: 1, cancelInitialRadarPreload() {},
     renderFrame: index => { restoredFrame = index; }
   });
   vm.runInContext(['forecastTime', 'loadForecastWindows', 'removeForecastOverlay', 'updateNowcastPreload', 'renderForecastWindow', 'loadNowcastFrames', 'renderNowcastFrame', 'showFuture', 'showObserved', 'setProjectionStyle', 'syncRadarTimeline', 'renderRadarTimeline', 'loadNextHour', 'toggleNextHour', 'startLoop', 'stopLoop', 'getLocation'].map(extract).join('\n'), ctx);
+  vm.runInContext(extract('lightningPoints'), ctx);
+  const pointFeature = { geometry: { type: 'Point', coordinates: [-84.4, 33.75] }, properties: { utc: '2026-12-06T08:59:00Z' } };
+  const points = ctx.lightningPoints({ type: 'FeatureCollection', features: [pointFeature, { ...pointFeature, properties: {} }] });
+  assert.equal(points.length, 1);
+  assert.equal(points[0].lat, 33.75);
+  assert.throws(() => ctx.lightningPoints({ error: 'feed down' }));
   ctx.params = new URLSearchParams();
   ctx.DEFAULT_LOCATION = { lat: 33.749, lon: -84.388, label: 'Atlanta, GA' };
   ctx.loadSavedLocation = () => ({ lat: 34, lon: -84, label: 'Main app location' });

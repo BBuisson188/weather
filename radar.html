@@ -381,6 +381,7 @@
     .bottombar.is-projection input[type="range"]::-moz-range-thumb { background: #ffcf8a; }
     .radar-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
     .radar-meta a { color: inherit; }
+    .lightning-status { color: #ffd58f; }
     .radar-meta [hidden], .timeline-meta [hidden] { display: none; }
     #futureLegend .legend-values { display: flex; flex-wrap: wrap; gap: 4px 10px; padding-top: 5px; }
     #futureLegend i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 2px; }
@@ -448,6 +449,10 @@
         <a id="futureCredit" href="https://www.wpc.ncep.noaa.gov/qpf/" target="_blank" rel="noreferrer" hidden>NOAA forecast totals · in.</a>
         <a id="nowcastCredit" href="https://github.com/JoshuaKimsey/LibreWXR" target="_blank" rel="noreferrer" hidden>LibreWXR radar nowcast</a>
         <span id="timelineLabel"></span>
+        <span id="lightningReadout" class="lightning-status" hidden>
+          <span id="lightningStatus" role="status"></span>
+          <a href="https://librewxr.net/" target="_blank" rel="noreferrer">LibreWXR</a>
+        </span>
         <details class="alert-disclosure"><summary>Alerts</summary><div id="alertMapStatus" aria-live="polite">Checking NWS alert areas…</div></details>
         <div class="timeline-caption" id="timelineHint" role="status"></div>
       </div>
@@ -465,6 +470,7 @@
             <div class="controls-left">
               <button class="btn is-active" id="radarBtn" type="button">Radar</button>
               <button class="btn" id="windBtn" type="button">Wind</button>
+              <button class="btn" id="lightningBtn" aria-pressed="false" type="button">Lightning</button>
               <button class="btn" id="smoothBtn" type="button">Smooth</button>
               <button class="btn" id="snowBtn" type="button">Winter precip</button>
             </div>
@@ -588,6 +594,17 @@
     map.getPane('locationPane').style.zIndex = 520;
     L.control.attribution({ position: "bottomleft", prefix: false }).addTo(map);
     L.control.zoom({ position: "bottomright" }).addTo(map);
+    const lightningLayer = L.layerGroup().addTo(map);
+    map.createPane('lightningPane').style.zIndex = 465;
+    const lightningRenderer = L.canvas({ pane: 'lightningPane' });
+    const lightningButton = document.getElementById('lightningBtn');
+    const lightningReadout = document.getElementById('lightningReadout');
+    const lightningStatus = document.getElementById('lightningStatus');
+    let lightningEnabled = false;
+    let lightningRequest = null;
+    let lightningRefreshTimer;
+    let lightningData = null;
+    let lightningMessage = '';
 
     let pastFrames = [];
     let frames = [];
@@ -896,6 +913,7 @@
       if (futureMode || !frames.length) return;
       animationIndex = (index + frames.length) % frames.length;
       const frame = frames[animationIndex];
+      renderLightning();
       TIMELINE.value = String(animationIndex);
       FRAME_TIME.textContent = frameLabel(frame);
       TIMELINE.setAttribute('aria-valuetext', FRAME_TIME.textContent);
@@ -1319,6 +1337,93 @@
       CONTROLS_CARD.classList.toggle('is-projection', active);
       document.getElementById('nowcastCredit').hidden = !active;
       document.getElementById('observedCredit').hidden = futureMode || active;
+      if (futureMode || active) clearLightning();
+    }
+
+    function clearLightning() {
+      lightningLayer.clearLayers();
+      lightningReadout.hidden = true;
+    }
+
+    function lightningPoints(payload) {
+      if (payload?.type !== 'FeatureCollection' || !Array.isArray(payload.features)) throw new Error('Invalid lightning response');
+      return payload.features.flatMap(feature => {
+        if (feature?.geometry?.type !== 'Point' || !Array.isArray(feature.geometry.coordinates)) return [];
+        const [lon, lat] = feature.geometry.coordinates;
+        const time = Date.parse(feature.properties?.utc);
+        if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lon) || Math.abs(lon) > 180 || !Number.isFinite(time)) return [];
+        return [{ lat, lon, time }];
+      });
+    }
+
+    function renderLightning() {
+      clearLightning();
+      if (!lightningEnabled || futureMode || (frames.length > 0 && radarIndex >= frames.length)) return;
+      lightningReadout.hidden = false;
+      if (!lightningData) {
+        lightningStatus.textContent = lightningMessage;
+        return;
+      }
+      const frame = frames[animationIndex];
+      const latest = !frame || animationIndex === frames.length - 1;
+      const end = latest ? Date.now() : frame.time * 1000;
+      if (end < lightningData.checkedAt - 20 * 60000) {
+        lightningStatus.textContent = 'Lightning history limited to recent frames.';
+        return;
+      }
+      const points = lightningData.points.filter(point => point.time <= end && point.time > end - 10 * 60000);
+      for (const point of points) {
+        const opacity = 1 - .65 * ((end - point.time) / (10 * 60000));
+        L.circleMarker([point.lat, point.lon], {
+          pane: 'lightningPane', renderer: lightningRenderer, radius: 3, color: '#382300', weight: 1,
+          fillColor: '#ffdc72', fillOpacity: opacity, interactive: false
+        }).addTo(lightningLayer);
+      }
+      lightningStatus.textContent = points.length ? `Lightning detections · ${points.length} in 10 min`
+        : 'Feed returned no detections for this 10-min window.';
+    }
+
+    async function loadLightning() {
+      if (!lightningEnabled || futureMode || document.hidden) return;
+      lightningRequest?.abort();
+      const request = new AbortController();
+      lightningRequest = request;
+      const timeout = setTimeout(() => request.abort(), 10000);
+      const bounds = map.getBounds();
+      const west = L.Util.wrapNum(bounds.getWest(), [-180, 180]);
+      const east = west + (bounds.getEast() - bounds.getWest());
+      const bbox = [east > 180 ? -180 : west, Math.max(-90, bounds.getSouth()),
+        Math.min(180, east), Math.min(90, bounds.getNorth())];
+      const query = new URLSearchParams({ bbox: bbox.map(value => value.toFixed(3)).join(','), minutes: '30', limit: '350' });
+      if (!lightningData) {
+        lightningMessage = 'Checking lightning…';
+        renderLightning();
+      }
+      try {
+        const response = await fetch(NOWCAST_HOST + '/v2/lightning?' + query, { signal: request.signal, cache: 'no-store' });
+        if (!response.ok) throw new Error('Lightning unavailable');
+        const points = lightningPoints(await response.json());
+        if (lightningRequest !== request || !lightningEnabled || futureMode) return;
+        lightningData = { points, checkedAt: Date.now() };
+      } catch {
+        if (lightningRequest !== request) return;
+        lightningData = null;
+        lightningMessage = 'Lightning feed unavailable.';
+      } finally {
+        clearTimeout(timeout);
+        if (lightningRequest === request) {
+          lightningRequest = null;
+          renderLightning();
+        }
+      }
+    }
+
+    function resetLightning() {
+      clearTimeout(lightningRefreshTimer);
+      lightningRequest?.abort();
+      lightningRequest = null;
+      lightningData = null;
+      clearLightning();
     }
 
     function syncRadarTimeline() {
@@ -1424,6 +1529,7 @@
     async function showFuture(force = false) {
       const generation = ++forecastGeneration;
       futureMode = true;
+      resetLightning();
       nextHourLoading = false;
       updateNowcastPreload();
       setProjectionStyle(false);
@@ -1495,6 +1601,7 @@
       else loadRadarFrames();
       if (windVisible) refreshWindOverlay(currentFrameDate());
       if (nextHourEnabled && !nowcastFrames.length) loadNextHour();
+      if (lightningEnabled) loadLightning();
     }
 
     TIMELINE.addEventListener("input", () => {
@@ -1529,6 +1636,7 @@
     LATEST_BTN.addEventListener("click", () => { stopLoop(); clearTimeout(forecastMoveTimer); renderRadarTimeline(frames.length - 1); });
     REFRESH_BTN.addEventListener("click", async () => {
       if (alertMode !== 'none') loadAlerts(true);
+      if (!futureMode && lightningEnabled) loadLightning();
       if (futureMode) showFuture(true);
       else {
         await loadRadarFrames();
@@ -1549,6 +1657,12 @@
     });
     WIND_BTN.addEventListener("click", () => {
       setWindVisibility(!windVisible);
+    });
+    lightningButton.addEventListener('click', () => {
+      lightningEnabled = !lightningEnabled;
+      lightningButton.setAttribute('aria-pressed', String(lightningEnabled));
+      if (!lightningEnabled) resetLightning();
+      else if (!futureMode) loadLightning();
     });
     SMOOTH_BTN.addEventListener("click", () => {
       smoothRadar = !smoothRadar;
@@ -1582,6 +1696,10 @@
       document.documentElement.style.setProperty('--radar-toolbar-offset', `${window.innerHeight - CONTROLS_CARD.getBoundingClientRect().top + 5}px`);
     }).observe(CONTROLS_CARD);
     map.on('moveend zoomend', () => {
+      if (lightningEnabled && !futureMode) {
+        resetLightning();
+        lightningRefreshTimer = setTimeout(loadLightning, 300);
+      }
       if (futureMode) {
         clearTimeout(forecastMoveTimer);
         forecastMoveTimer = setTimeout(() => { if (!TIMELINE.disabled) renderForecastWindow(forecastIndex); }, 200);
@@ -1595,6 +1713,7 @@
     loadAlerts();
     document.addEventListener('visibilitychange', () => { if (!document.hidden && alertMode !== 'none') loadAlerts(); });
     setInterval(() => { if (!document.hidden && alertMode !== 'none') loadAlerts(); }, 300000);
+    setInterval(() => { if (!lightningRequest) loadLightning(); }, 60000);
     loadRadarFrames();
   </script>
 </body>
