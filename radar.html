@@ -1364,23 +1364,42 @@
         lightningStatus.textContent = lightningMessage;
         return;
       }
+      if (lightningData.stale) {
+        lightningStatus.textContent = 'Satellite lightning feed delayed.';
+        return;
+      }
       const frame = frames[animationIndex];
       const latest = !frame || animationIndex === frames.length - 1;
       const end = latest ? Date.now() : frame.time * 1000;
       if (end < lightningData.checkedAt - 20 * 60000) {
-        lightningStatus.textContent = 'Lightning history limited to recent frames.';
+        lightningStatus.textContent = 'Select Latest for recent lightning.';
         return;
       }
       const points = lightningData.points.filter(point => point.time <= end && point.time > end - 10 * 60000);
       for (const point of points) {
         const opacity = 1 - .65 * ((end - point.time) / (10 * 60000));
         L.circleMarker([point.lat, point.lon], {
-          pane: 'lightningPane', renderer: lightningRenderer, radius: 3, color: '#382300', weight: 1,
-          fillColor: '#ffdc72', fillOpacity: opacity, interactive: false
+          pane: 'lightningPane', renderer: lightningRenderer, radius: 5, color: '#171019', weight: 2,
+          fillColor: '#fff18a', fillOpacity: opacity, interactive: false
         }).addTo(lightningLayer);
       }
       lightningStatus.textContent = points.length ? `Lightning detections · ${points.length} in 10 min`
-        : 'Feed returned no detections for this 10-min window.';
+        : 'No lightning detections reported for this frame.';
+    }
+
+    async function lightningFeedDelayed(bbox, signal) {
+      const [west, south, east, north] = bbox;
+      // Check GOES health for views within the continental U.S. when the point feed is empty.
+      if (west < -135 || east > -55 || south < 15 || north > 58) return false;
+      try {
+        const response = await fetch(NOWCAST_HOST + '/health', { signal, cache: 'no-store' });
+        if (!response.ok) return false;
+        const { lightning } = await response.json();
+        const satellites = ['goes18', 'goes19'].map(name => lightning?.satellites?.[name]);
+        return satellites.every(satellite => satellite?.stale === true);
+      } catch {
+        return false;
+      }
     }
 
     async function loadLightning() {
@@ -1403,8 +1422,9 @@
         const response = await fetch(NOWCAST_HOST + '/v2/lightning?' + query, { signal: request.signal, cache: 'no-store' });
         if (!response.ok) throw new Error('Lightning unavailable');
         const points = lightningPoints(await response.json());
+        const stale = points.length === 0 && await lightningFeedDelayed(bbox, request.signal);
         if (lightningRequest !== request || !lightningEnabled || futureMode) return;
-        lightningData = { points, checkedAt: Date.now() };
+        lightningData = { points, stale, checkedAt: Date.now() };
       } catch {
         if (lightningRequest !== request) return;
         lightningData = null;

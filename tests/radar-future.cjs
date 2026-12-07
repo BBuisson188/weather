@@ -80,6 +80,28 @@ async function run() {
   assert.equal(points.length, 1);
   assert.equal(points[0].lat, 33.75);
   assert.throws(() => ctx.lightningPoints({ error: 'feed down' }));
+  const markers = [];
+  Object.assign(ctx, {
+    lightningLayer: { clearLayers() { markers.length = 0; } }, lightningReadout: {}, lightningStatus: {},
+    lightningRenderer: {}, lightningEnabled: true, lightningData: { points, checkedAt: base * 1000 },
+    lightningMessage: ''
+  });
+  ctx.L.circleMarker = (position, options) => ({ addTo() { markers.push({ position, options }); } });
+  vm.runInContext(['clearLightning', 'renderLightning', 'lightningFeedDelayed'].map(extract).join('\n'), ctx);
+  ctx.renderLightning();
+  assert.equal(markers.length, 1, 'A recent detection draws a marker');
+  assert.equal(markers[0].options.pane, 'lightningPane');
+  assert.equal(markers[0].options.radius, 5);
+  ctx.lightningData = { points: [], stale: true, checkedAt: base * 1000 };
+  ctx.renderLightning();
+  assert.equal(markers.length, 0);
+  assert.match(ctx.lightningStatus.textContent, /feed delayed/);
+  const fetchFixture = ctx.fetch;
+  ctx.fetch = async () => ({ ok: true, json: async () => ({ lightning: { satellites: { goes18: { stale: true }, goes19: { stale: true } } } }) });
+  assert(await ctx.lightningFeedDelayed([-86, 32, -82, 36]));
+  assert.equal(await ctx.lightningFeedDelayed([-10, 40, 5, 55]), false);
+  ctx.fetch = fetchFixture;
+  ctx.lightningEnabled = false;
   ctx.params = new URLSearchParams();
   ctx.DEFAULT_LOCATION = { lat: 33.749, lon: -84.388, label: 'Atlanta, GA' };
   ctx.loadSavedLocation = () => ({ lat: 34, lon: -84, label: 'Main app location' });
