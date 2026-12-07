@@ -81,28 +81,52 @@ async function run() {
   assert.equal(points[0].lat, 33.75);
   assert.throws(() => ctx.lightningPoints({ error: 'feed down' }));
   const markers = [];
-  let densityVisible = false;
+  let densitySamples = 0;
   Object.assign(ctx, {
     lightningLayer: { clearLayers() { markers.length = 0; } }, lightningReadout: {}, lightningStatus: {},
-    lightningRenderer: {}, lightningEnabled: true, lightningData: { points, checkedAt: base * 1000 },
-    lightningMessage: '', lightningSource: {}, lightningDensityFailed: false,
-    setLightningDensity(visible) { densityVisible = visible; }
+    lightningEnabled: true, lightningData: { points, checkedAt: base * 1000 },
+    lightningMessage: '', lightningSource: {},
+    sampleLightningDensity() { densitySamples++; }
   });
-  ctx.L.circleMarker = (position, options) => ({ addTo() { markers.push({ position, options }); } });
-  vm.runInContext(['clearLightning', 'renderLightning', 'lightningFeedDelayed'].map(extract).join('\n'), ctx);
+  ctx.lightningBolts = { clearLayers() {} };
+  ctx.lightningSampleKey = null;
+  ctx.L.divIcon = options => options;
+  ctx.L.marker = (position, options) => ({ addTo() { markers.push({ position, options }); } });
+  vm.runInContext(['clearLightning', 'renderLightning', 'latestLightningPoints', 'lightningBoltIcon', 'lightningFeedDelayed'].map(extract).join('\n'), ctx);
+  ctx.lightningData.points = [{ ...points[0], time: (base - 1200) * 1000 }];
   ctx.renderLightning();
-  assert.equal(markers.length, 1, 'A recent detection draws a marker');
-  assert.equal(markers[0].options.pane, 'lightningPane');
-  assert.equal(markers[0].options.radius, 5);
+  assert.equal(markers.length, 1, 'Newest available detection draws a bolt even when older than ten minutes');
+  assert.equal(markers[0].options.pane, 'lightningBoltPane');
+  assert.match(markers[0].options.icon.html, /<svg/);
+  assert.equal(densitySamples, 0, 'Individual detections need no density sample');
+  const bolt = markers[0];
+  ctx.setProjectionStyle(true);
+  assert.equal(markers[0], bolt, 'Projection does not clear or recreate lightning markers');
+  assert(!extract('renderFrame').includes('renderLightning('), 'Radar playback does not rebuild the snapshot');
   ctx.lightningData = { points: [], stale: true, checkedAt: base * 1000 };
   ctx.renderLightning();
   assert.equal(markers.length, 0);
-  assert.equal(densityVisible, true, 'Latest radar shows NOAA density when the satellite feed is stale');
-  assert.match(ctx.lightningStatus.textContent, /Lightning density/);
+  assert.equal(densitySamples, 1, 'NOAA is sampled for fallback bolt positions');
+  assert.match(ctx.lightningStatus.textContent, /Checking NOAA lightning activity/);
   ctx.animationIndex = 0;
+  ctx.setProjectionStyle(true);
+  assert.equal(densitySamples, 1, 'Playback leaves fallback bolts alone too');
+  ctx.futureMode = true;
   ctx.renderLightning();
-  assert.equal(densityVisible, false, 'The latest density image is hidden on historical frames');
+  assert(ctx.lightningReadout.hidden, 'The separate three-day forecast hides current lightning');
+  assert(!html.includes('lightningDensityLayer'), 'Density imagery is never added to the map');
+  assert.match(html, /id="lightningBtn" aria-pressed="true"/, 'Lightning starts selected');
+  assert.match(html, /\n    loadLightning\(\);\s*loadRadarFrames\(\);/, 'Lightning loads when Radar opens');
+  ctx.futureMode = false;
   ctx.animationIndex = 1;
+  vm.runInContext(extract('lightningClusterCenters'), ctx);
+  const pixels = new Uint8Array(8 * 5 * 4);
+  for (const [x, y] of [[0, 0], [1, 0], [2, 0], [0, 1], [0, 2], [7, 4]]) pixels[(y * 8 + x) * 4 + 3] = 255;
+  const clusters = ctx.lightningClusterCenters(pixels, 8, 5);
+  assert.equal(clusters.length, 2, 'Separate density areas get separate centers');
+  assert.equal(clusters[0].size, 5);
+  assert.equal(pixels[(clusters[0].y * 8 + clusters[0].x) * 4 + 3], 255, 'Concave cluster center stays inside the shading');
+  assert.equal(ctx.lightningClusterCenters(new Uint8Array(16), 2, 2).length, 0, 'Clear tiles produce no markers');
   const fetchFixture = ctx.fetch;
   ctx.fetch = async () => ({ ok: true, json: async () => ({ lightning: { satellites: { goes18: { stale: true }, goes19: { stale: true } } } }) });
   assert(await ctx.lightningFeedDelayed([-86, 32, -82, 36]));

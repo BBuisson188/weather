@@ -382,6 +382,14 @@
     .radar-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; }
     .radar-meta a { color: inherit; }
     .lightning-status { color: #ffd58f; }
+    .lightning-bolt { display: grid; place-items: center; color: #fff18a; }
+    .lightning-bolt svg { width: 14px; height: 17px; fill: currentColor; }
+    .lightning-bolt svg { animation: lightning-pulse 1.8s ease-in-out infinite; }
+    @keyframes lightning-pulse {
+      0%, 100% { opacity: .65; filter: drop-shadow(0 1px 2px #171019); }
+      35% { opacity: 1; filter: drop-shadow(0 1px 2px #171019) drop-shadow(0 0 4px #fff18a); }
+    }
+    @media (prefers-reduced-motion: reduce) { .lightning-bolt svg { animation: none; } }
     .radar-meta [hidden], .timeline-meta [hidden] { display: none; }
     #futureLegend .legend-values { display: flex; flex-wrap: wrap; gap: 4px 10px; padding-top: 5px; }
     #futureLegend i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 2px; }
@@ -470,7 +478,7 @@
             <div class="controls-left">
               <button class="btn is-active" id="radarBtn" type="button">Radar</button>
               <button class="btn" id="windBtn" type="button">Wind</button>
-              <button class="btn" id="lightningBtn" aria-pressed="false" type="button">Lightning</button>
+              <button class="btn" id="lightningBtn" aria-pressed="true" type="button">Lightning</button>
               <button class="btn" id="smoothBtn" type="button">Smooth</button>
               <button class="btn" id="snowBtn" type="button">Winter precip</button>
             </div>
@@ -595,15 +603,19 @@
     L.control.attribution({ position: "bottomleft", prefix: false }).addTo(map);
     L.control.zoom({ position: "bottomright" }).addTo(map);
     const lightningLayer = L.layerGroup().addTo(map);
-    map.createPane('lightningPane').style.zIndex = 465;
-    const lightningRenderer = L.canvas({ pane: 'lightningPane' });
+    map.createPane('lightningBoltPane').style.zIndex = 475;
     const lightningButton = document.getElementById('lightningBtn');
     const lightningReadout = document.getElementById('lightningReadout');
     const lightningStatus = document.getElementById('lightningStatus');
     const lightningSource = document.getElementById('lightningSource');
-    let lightningDensityLayer = null;
-    let lightningDensityFailed = false;
-    let lightningEnabled = false;
+    const lightningDensityUrl = 'https://nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows';
+    const lightningDensityOptions = {
+      layers: 'ldn_lightning_strike_density', styles: 'lightning_density',
+      format: 'image/png', transparent: true, version: '1.1.1'
+    };
+    const lightningBolts = L.layerGroup().addTo(map);
+    let lightningSampleKey = null;
+    let lightningEnabled = lightningButton.getAttribute('aria-pressed') === 'true';
     let lightningRequest = null;
     let lightningRefreshTimer;
     let lightningData = null;
@@ -916,7 +928,6 @@
       if (futureMode || !frames.length) return;
       animationIndex = (index + frames.length) % frames.length;
       const frame = frames[animationIndex];
-      renderLightning();
       TIMELINE.value = String(animationIndex);
       FRAME_TIME.textContent = frameLabel(frame);
       TIMELINE.setAttribute('aria-valuetext', FRAME_TIME.textContent);
@@ -1340,34 +1351,103 @@
       CONTROLS_CARD.classList.toggle('is-projection', active);
       document.getElementById('nowcastCredit').hidden = !active;
       document.getElementById('observedCredit').hidden = futureMode || active;
-      if (futureMode || active) clearLightning();
+      if (futureMode) clearLightning();
     }
 
     function clearLightning() {
       lightningLayer.clearLayers();
-      setLightningDensity(false);
+      lightningBolts.clearLayers();
+      lightningSampleKey = null;
       lightningReadout.hidden = true;
     }
 
-    function setLightningDensity(visible) {
-      if (!visible) {
-        if (lightningDensityLayer && map.hasLayer(lightningDensityLayer)) map.removeLayer(lightningDensityLayer);
-        return;
+    function lightningBoltIcon() {
+      return L.divIcon({ className: 'lightning-bolt', iconSize: [23, 23], iconAnchor: [12, 12],
+        html: '<svg aria-hidden="true" viewBox="0 0 16 20"><path d="M9 0 1 11h6l-1 9L15 8H9z"/></svg>' });
+    }
+
+    function lightningClusterCenters(pixels, width, height) {
+      const seen = new Uint8Array(width * height);
+      const clusters = [];
+      for (let start = 0; start < seen.length; start++) {
+        if (seen[start] || pixels[start * 4 + 3] < 32) continue;
+        const queue = [start];
+        seen[start] = 1;
+        let sumX = 0, sumY = 0;
+        for (let index = 0; index < queue.length; index++) {
+          const pixel = queue[index], x = pixel % width, y = Math.floor(pixel / width);
+          sumX += x;
+          sumY += y;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const nx = x + dx, ny = y + dy, neighbor = ny * width + nx;
+              if (nx < 0 || nx >= width || ny < 0 || ny >= height || seen[neighbor] || pixels[neighbor * 4 + 3] < 32) continue;
+              seen[neighbor] = 1;
+              queue.push(neighbor);
+            }
+          }
+        }
+        const x = sumX / queue.length, y = sumY / queue.length;
+        // Snap the center to colored pixels so concave areas still get a bolt inside.
+        let nearest = start, distance = Infinity;
+        for (const pixel of queue) {
+          const d = (pixel % width - x) ** 2 + (Math.floor(pixel / width) - y) ** 2;
+          if (d < distance) { distance = d; nearest = pixel; }
+        }
+        clusters.push({ x: nearest % width, y: Math.floor(nearest / width), size: queue.length });
       }
-      if (!lightningDensityLayer) {
-        lightningDensityLayer = L.tileLayer.wms('https://nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows', {
-          layers: 'ldn_lightning_strike_density', styles: 'lightning_density',
-          format: 'image/png', transparent: true, version: '1.1.1',
-          pane: 'lightningPane', opacity: .8, updateWhenIdle: true
-        });
-        lightningDensityLayer.on('tileerror', () => {
-          lightningDensityFailed = true;
-          if (!map.hasLayer(lightningDensityLayer)) return;
-          setLightningDensity(false);
-          lightningStatus.textContent = 'Lightning feeds unavailable.';
-        });
-      }
-      if (!map.hasLayer(lightningDensityLayer)) lightningDensityLayer.addTo(map);
+      return clusters.sort((a, b) => b.size - a.size);
+    }
+
+    function sampleLightningDensity() {
+      const crs = map.options.crs;
+      const bounds = map.getBounds();
+      const sw = crs.project(bounds.getSouthWest()), ne = crs.project(bounds.getNorthEast());
+      const bbox = [sw.x, sw.y, ne.x, ne.y].join(',');
+      if (lightningSampleKey?.bbox === bbox) return;
+      const sample = { bbox };
+      lightningSampleKey = sample;
+      const size = map.getSize();
+      const scale = Math.min(1, 384 / Math.max(size.x, size.y));
+      const width = Math.max(1, Math.round(size.x * scale)), height = Math.max(1, Math.round(size.y * scale));
+      const params = new URLSearchParams({ ...lightningDensityOptions, service: 'WMS', request: 'GetMap',
+        srs: crs.code, bbox, width, height });
+      const image = new Image();
+      image.crossOrigin = 'anonymous';
+      image.onload = () => {
+        if (lightningSampleKey !== sample) return;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        try {
+          if (!context) throw new Error('Canvas unavailable');
+          context.drawImage(image, 0, 0, width, height);
+          const pixels = context.getImageData(0, 0, width, height).data;
+          const icon = lightningBoltIcon();
+          lightningBolts.clearLayers();
+          const spacing = 24 * scale;
+          const shown = [];
+          for (const cluster of lightningClusterCenters(pixels, width, height)) {
+            if (shown.some(point => Math.hypot(point.x - cluster.x, point.y - cluster.y) < spacing)) continue;
+            const x = sw.x + (cluster.x + .5) / width * (ne.x - sw.x);
+            const y = ne.y - (cluster.y + .5) / height * (ne.y - sw.y);
+            L.marker(crs.unproject(L.point(x, y)), { pane: 'lightningBoltPane', icon, interactive: false, keyboard: false }).addTo(lightningBolts);
+            shown.push(cluster);
+            if (shown.length === 80) break;
+          }
+          lightningStatus.textContent = shown.length ? 'Lightning activity areas · latest 15 min' : 'No recent lightning detections in this view.';
+        } catch {
+          lightningBolts.clearLayers();
+          lightningStatus.textContent = 'Lightning activity unavailable.';
+        }
+      };
+      image.onerror = () => {
+        if (lightningSampleKey !== sample) return;
+        lightningBolts.clearLayers();
+        lightningStatus.textContent = 'Lightning activity unavailable.';
+      };
+      image.src = lightningDensityUrl + '?' + params;
     }
 
     function lightningPoints(payload) {
@@ -1381,45 +1461,43 @@
       });
     }
 
+    function latestLightningPoints() {
+      if (!lightningData?.points?.length || lightningData.stale) return [];
+      const now = Date.now();
+      const recent = lightningData.points.filter(point => point.time <= now && point.time > now - 30 * 60000);
+      const newest = Math.max(...recent.map(point => point.time));
+      return recent.filter(point => point.time > newest - 10 * 60000);
+    }
+
     function renderLightning() {
-      if (!lightningEnabled || futureMode || (frames.length > 0 && radarIndex >= frames.length)) {
+      if (!lightningEnabled || futureMode) {
         clearLightning();
         return;
       }
       lightningLayer.clearLayers();
       lightningReadout.hidden = false;
-      const frame = frames[animationIndex];
-      const latest = !frame || animationIndex === frames.length - 1;
-      if (lightningData?.stale || lightningData?.unavailable) {
-        lightningSource.href = 'https://ocean.weather.gov/lightning/lightning_pdd.php';
-        lightningSource.textContent = 'NOAA/NWS nowCOAST · Vaisala NLDN/GLD360';
-        setLightningDensity(latest && !lightningDensityFailed);
-        lightningStatus.textContent = lightningDensityFailed ? 'Lightning feeds unavailable.'
-          : latest ? 'Lightning density · latest 15-minute period' : 'Select Latest for NOAA lightning density.';
-        return;
-      }
-      setLightningDensity(false);
-      lightningSource.href = 'https://librewxr.net/';
-      lightningSource.textContent = 'LibreWXR';
       if (!lightningData) {
         lightningStatus.textContent = lightningMessage;
         return;
       }
-      const end = latest ? Date.now() : frame.time * 1000;
-      if (end < lightningData.checkedAt - 20 * 60000) {
-        lightningStatus.textContent = 'Select Latest for recent lightning.';
+      const points = latestLightningPoints();
+      if (points.length) {
+        lightningBolts.clearLayers();
+        lightningSampleKey = null;
+      }
+      lightningSource.href = points.length ? 'https://librewxr.net/' : 'https://ocean.weather.gov/lightning/lightning_pdd.php';
+      lightningSource.textContent = points.length ? 'LibreWXR' : 'NOAA/NWS nowCOAST · Vaisala NLDN/GLD360';
+      if (!points.length) {
+        lightningStatus.textContent = 'Checking NOAA lightning activity…';
+        sampleLightningDensity();
         return;
       }
-      const points = lightningData.points.filter(point => point.time <= end && point.time > end - 10 * 60000);
+      const icon = lightningBoltIcon();
       for (const point of points) {
-        const opacity = 1 - .65 * ((end - point.time) / (10 * 60000));
-        L.circleMarker([point.lat, point.lon], {
-          pane: 'lightningPane', renderer: lightningRenderer, radius: 5, color: '#171019', weight: 2,
-          fillColor: '#fff18a', fillOpacity: opacity, interactive: false
-        }).addTo(lightningLayer);
+        L.marker([point.lat, point.lon], { pane: 'lightningBoltPane', icon, interactive: false, keyboard: false }).addTo(lightningLayer);
       }
-      lightningStatus.textContent = points.length ? `Lightning detections · ${points.length} in 10 min`
-        : 'No lightning detections reported for this frame.';
+      const newestTime = Math.max(...points.map(point => point.time));
+      lightningStatus.textContent = `Lightning snapshot · ${new Date(newestTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     }
 
     async function lightningFeedDelayed(bbox, signal) {
@@ -1440,8 +1518,6 @@
     async function loadLightning() {
       if (!lightningEnabled || futureMode || document.hidden) return;
       lightningRequest?.abort();
-      lightningDensityFailed = false;
-      if (lightningDensityLayer && map.hasLayer(lightningDensityLayer)) lightningDensityLayer.redraw();
       const request = new AbortController();
       lightningRequest = request;
       const timeout = setTimeout(() => request.abort(), 10000);
@@ -1469,6 +1545,7 @@
         clearTimeout(timeout);
         if (lightningRequest === request) {
           lightningRequest = null;
+          lightningSampleKey = null;
           renderLightning();
         }
       }
@@ -1753,7 +1830,12 @@
     }).observe(CONTROLS_CARD);
     map.on('moveend zoomend', () => {
       if (lightningEnabled && !futureMode) {
-        resetLightning();
+        clearTimeout(lightningRefreshTimer);
+        if (lightningData?.stale || lightningData?.unavailable) {
+          lightningSampleKey = null;
+        } else {
+          resetLightning();
+        }
         lightningRefreshTimer = setTimeout(loadLightning, 300);
       }
       if (futureMode) {
@@ -1770,6 +1852,7 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden && alertMode !== 'none') loadAlerts(); });
     setInterval(() => { if (!document.hidden && alertMode !== 'none') loadAlerts(); }, 300000);
     setInterval(() => { if (!lightningRequest) loadLightning(); }, 60000);
+    loadLightning();
     loadRadarFrames();
   </script>
 </body>
